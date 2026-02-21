@@ -1,0 +1,350 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================
+// Users (auth across all roles)
+// ============================
+model User {
+  id        String   @id @default(uuid())
+  email     String?  @unique
+  phone     String?  @unique
+  password  String
+  role      String   // admin, hotel_staff, farmer, driver
+  entityId  String?  // references hotelId, farmerId, or driverId
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  auditLogs AuditLog[]
+
+  @@map("users")
+}
+
+// ============================
+// Hotels
+// ============================
+model Hotel {
+  id                     String   @id @default(uuid())
+  name                   String
+  kraPin                 String   @map("kra_pin")
+  latitude               Float
+  longitude              Float
+  contactPerson          String?  @map("contact_person")
+  phoneNumber            String   @map("phone_number")
+  email                  String?
+  trustScore             Float    @default(50.0) @map("trust_score")
+  crisisAllocationWeight Float    @default(1.0) @map("crisis_allocation_weight")
+  createdAt              DateTime @default(now()) @map("created_at")
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  orders Order[]
+
+  @@map("hotels")
+}
+
+// ============================
+// Farmers
+// ============================
+model Farmer {
+  id              String   @id @default(uuid())
+  name            String
+  kraPin          String?  @map("kra_pin")
+  phoneNumber     String   @unique @map("phone_number")
+  language        String   @default("en")
+  latitude        Float
+  longitude       Float
+  farmClusterId   String?  @map("farm_cluster_id")
+  trustScore      Float    @default(50.0) @map("trust_score")
+  responseTimeAvg Int      @default(0) @map("response_time_avg")
+  fulfillmentRate Float    @default(0.0) @map("fulfillment_rate")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  farmCluster FarmCluster? @relation(fields: [farmClusterId], references: [id])
+  produce     Produce[]
+  orders      Order[]      @relation("FarmerOrders")
+
+  @@map("farmers")
+}
+
+// ============================
+// Produce
+// ============================
+model Produce {
+  id                String    @id @default(uuid())
+  name              String
+  category          String    // vegetables, fruits, herbs, dairy, eggs
+  unit              String    // kg, piece, liter
+  pricePerUnit      Float     @map("price_per_unit")
+  availableQuantity Float     @map("available_quantity")
+  farmerId          String    @map("farmer_id")
+  harvestDate       DateTime? @map("harvest_date")
+  expiryDate        DateTime? @map("expiry_date")
+  qrCode            String    @unique @map("qr_code")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  farmer     Farmer      @relation(fields: [farmerId], references: [id])
+  orderItems OrderItem[]
+
+  @@index([farmerId])
+  @@index([category])
+  @@map("produce")
+}
+
+// ============================
+// Orders
+// ============================
+model Order {
+  id               String   @id @default(uuid())
+  hotelId          String   @map("hotel_id")
+  farmerId         String?  @map("farmer_id")
+  driverId         String?  @map("driver_id")
+  status           String   @default("pending")
+  totalAmount      Float    @map("total_amount")
+  deliveryDate     DateTime @map("delivery_date")
+  deliveryLat      Float    @map("delivery_lat")
+  deliveryLng      Float    @map("delivery_lng")
+  pickupLat        Float?   @map("pickup_lat")
+  pickupLng        Float?   @map("pickup_lng")
+  crisisModeActive Boolean  @default(false) @map("crisis_mode_active")
+  paymentStatus    String   @default("pending") @map("payment_status")
+  invoiceId        String?  @map("invoice_id")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  hotel               Hotel                @relation(fields: [hotelId], references: [id])
+  farmer              Farmer?              @relation("FarmerOrders", fields: [farmerId], references: [id])
+  driver              Driver?              @relation("DriverOrders", fields: [driverId], references: [id])
+  items               OrderItem[]
+  traceabilityRecords TraceabilityRecord[]
+  payments            PaymentTransaction[]
+  invoice             Invoice?
+
+  @@index([hotelId])
+  @@index([farmerId])
+  @@index([driverId])
+  @@index([status])
+  @@index([deliveryDate])
+  @@map("orders")
+}
+
+// ============================
+// Order Items
+// ============================
+model OrderItem {
+  id        String @id @default(uuid())
+  orderId   String @map("order_id")
+  produceId String @map("produce_id")
+  quantity  Float
+  unitPrice Float  @map("unit_price")
+  subtotal  Float
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  produce Produce @relation(fields: [produceId], references: [id])
+
+  @@map("order_items")
+}
+
+// ============================
+// Drivers
+// ============================
+model Driver {
+  id                   String    @id @default(uuid())
+  name                 String
+  phoneNumber          String    @unique @map("phone_number")
+  vehicleRegistration  String?   @map("vehicle_registration")
+  trustScore           Float     @default(50.0) @map("trust_score")
+  currentLat           Float?    @map("current_lat")
+  currentLng           Float?    @map("current_lng")
+  completedDeliveries  Int       @default(0) @map("completed_deliveries")
+  lastSyncTimestamp    DateTime? @map("last_sync_timestamp")
+  deviceId             String?   @unique @map("device_id")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  orders Order[] @relation("DriverOrders")
+
+  @@map("drivers")
+}
+
+// ============================
+// Traceability Records
+// ============================
+model TraceabilityRecord {
+  id        String   @id @default(uuid())
+  orderId   String   @map("order_id")
+  timestamp DateTime
+  event     String   // harvested, packaged, picked_up, in_transit, delivered
+  latitude  Float
+  longitude Float
+  actorId   String   @map("actor_id")
+  actorType String   @map("actor_type") // farmer, driver, hotel
+  metadata  Json?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@map("traceability_records")
+}
+
+// ============================
+// Farm Clusters
+// ============================
+model FarmCluster {
+  id           String   @id @default(uuid())
+  name         String
+  centerLat    Float    @map("center_lat")
+  centerLng    Float    @map("center_lng")
+  radius       Int      // meters
+  crisisStatus String   @default("normal") @map("crisis_status")
+  lastUpdated  DateTime @default(now()) @map("last_updated")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  farmers Farmer[]
+
+  @@map("farm_clusters")
+}
+
+// ============================
+// Payment Transactions
+// ============================
+model PaymentTransaction {
+  id                 String    @id @default(uuid())
+  orderId            String    @map("order_id")
+  amount             Float
+  recipientPhone     String    @map("recipient_phone")
+  mpesaTransactionId String?   @map("mpesa_transaction_id")
+  status             String    @default("pending") // pending, success, failed, retrying
+  attempts           Int       @default(0)
+  lastAttemptAt      DateTime? @map("last_attempt_at")
+  completedAt        DateTime? @map("completed_at")
+  errorMessage       String?   @map("error_message")
+  createdAt          DateTime  @default(now()) @map("created_at")
+
+  order Order @relation(fields: [orderId], references: [id])
+
+  @@map("payment_transactions")
+}
+
+// ============================
+// Invoices
+// ============================
+model Invoice {
+  id                    String   @id @default(uuid())
+  orderId               String   @unique @map("order_id")
+  invoiceNumber         String   @unique @map("invoice_number")
+  sellerPin             String   @map("seller_pin")
+  sellerName            String   @map("seller_name")
+  buyerPin              String   @map("buyer_pin")
+  buyerName             String   @map("buyer_name")
+  subtotal              Float
+  taxAmount             Float    @map("tax_amount")
+  totalAmount           Float    @map("total_amount")
+  etimsControlSignature String?  @map("etims_control_signature")
+  pdfUrl                String?  @map("pdf_url")
+  createdAt             DateTime @default(now()) @map("created_at")
+
+  order Order        @relation(fields: [orderId], references: [id])
+  items InvoiceItem[]
+
+  @@map("invoices")
+}
+
+// ============================
+// Invoice Items
+// ============================
+model InvoiceItem {
+  id        String @id @default(uuid())
+  invoiceId String @map("invoice_id")
+  description String
+  quantity  Float
+  unitPrice Float  @map("unit_price")
+  taxRate   Float  @map("tax_rate")
+  lineTotal Float  @map("line_total")
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@map("invoice_items")
+}
+
+// ============================
+// Trust Events
+// ============================
+model TrustEvent {
+  id            String   @id @default(uuid())
+  entityId      String   @map("entity_id")
+  entityType    String   @map("entity_type") // farmer, driver
+  eventType     String   @map("event_type")
+  onTime        Boolean? @map("on_time")
+  accepted      Boolean?
+  qualityRating Float?   @map("quality_rating")
+  responseTime  Int?     @map("response_time") // seconds
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([entityId, entityType])
+  @@map("trust_events")
+}
+
+// ============================
+// Audit Logs
+// ============================
+model AuditLog {
+  id           String   @id @default(uuid())
+  userId       String?  @map("user_id")
+  action       String
+  resourceType String   @map("resource_type")
+  resourceId   String?  @map("resource_id")
+  details      Json?
+  ipAddress    String?  @map("ip_address")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([resourceType])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+// ============================
+// Notifications
+// ============================
+model Notification {
+  id            String   @id @default(uuid())
+  recipientId   String   @map("recipient_id")
+  recipientType String   @map("recipient_type") // hotel, farmer, driver, admin
+  title         String
+  message       String
+  type          String   // override, order_update, payment, crisis, system
+  metadata      Json?
+  read          Boolean  @default(false)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([recipientId])
+  @@index([recipientId, read])
+  @@map("notifications")
+}
+
+// ============================
+// System Config (crisis mode state etc.)
+// ============================
+model SystemConfig {
+  id        String   @id @default(uuid())
+  key       String   @unique
+  value     Json
+  updatedBy String?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("system_config")
+}

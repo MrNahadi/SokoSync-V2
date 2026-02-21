@@ -1,0 +1,21 @@
+{
+  "name": "sokosync-mvp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SokoSync - B2B tourism supply chain marketplace",
+  "workspaces": [
+    "backend",
+    "dashboard"
+  ],
+  "scripts": {
+    "backend:dev": "npm run dev --workspace=backend",
+    "backend:build": "npm run build --workspace=backend",
+    "backend:test": "npm run test --workspace=backend",
+    "backend:lint": "npm run lint --workspace=backend",
+    "dashboard:dev": "npm run dev --workspace=dashboard",
+    "dashboard:build": "npm run build --workspace=dashboard"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
